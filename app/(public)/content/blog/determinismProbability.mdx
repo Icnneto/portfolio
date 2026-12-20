@@ -1,0 +1,85 @@
+---
+title: "Where the Magic Stops: Determinism and Probability in an AI Sales Agent"
+date: "December 20, 2026"
+readTime: "9-10 min read"
+excerpt: "The model gets language and judgment; code keeps everything with consequences. Drawing that line in an AI that sells, and keeping it from drifting"
+tags: ["architecture", "ai", "agents", "guardrails", "reliability"]
+---
+
+In [the previous post](/blog/salesHarness) I described the harness around the AI that sells for us at RBBT: its agents, its memory, the clocks it runs on and the way we make decisions. One question kept coming back after it: how do you trust something that is, by nature, probabilistic?
+
+A language model rarely gives you the same answer twice. That is the magic: it reads a messy message, works out what the customer means and answers in the brand's voice. It is also the risk: the same mechanism that writes a good answer can invent a size that is out of stock.
+
+The wrong question is how to make the model deterministic. You can't, and you wouldn't want to: the variation is where the value is. The right question is where the line goes. Which decisions belong to the model, and which ones does the code keep?
+
+Our answer fits in one sentence: **language is probabilistic, consequences are deterministic.** The model owns language and judgment. Code owns facts, money, permissions and the channel. This post is about drawing that line, and about the machinery that keeps it from drifting.
+
+## A fact is what a tool answered
+
+The first place the line matters is commercial facts. When a customer asks whether a dress comes in blue, the model can phrase the answer however it likes, but it can only *assert* the answer if a tool returned it.
+
+We wrote it down as an invariant: the agent may state availability, color, appearance or eligibility only when a tool answered that question. Reading a list of options is not consulting it. A product's name is not its description. And a "no" is as much a claim as a "yes".
+
+When the model broke that rule, our first fix was never a stronger sentence in the prompt. It was the data:
+
+- **The evidence says what it is.** A product's list of sizes arrives marked as "these exist; availability was not checked". The distinction lives in the data, not in a paragraph the model may or may not weigh.
+- **A ledger only code can write.** Before anything goes into a cart, a guard checks it against a ledger of products that tools returned during the conversation. A product the model merely typed cannot get in; otherwise the ledger would become a way to launder the exact hallucination it exists to stop.
+- **What the customer typed is checked too.** When the agent looks up an order, the number it uses is compared with what the customer actually wrote. Two lookups in a row without that grounding end the tool loop instead of letting the model keep guessing.
+
+## Authority is frozen, data is free
+
+The second line runs through the prompt itself. Every agent's prompt has two regions. The instruction region is a fixed skeleton, the same for every brand, with no data in it. Everything else (the brand's persona and settings, the conversation, the customer's words) enters as evidence, in a separate region.
+
+That split is what neutralizes "ignore the instructions above". Text written by a brand or a customer can inform the answer, but it never sits where the authority is.
+
+A rule like that dies quietly unless something enforces it, so we enforce it twice:
+
+- **A static test** fails the build if a skeleton interpolates data, or if anything is appended to the instructions that was not declared in advance.
+- **A runtime test** replays poisoned conversations through the agents and checks that the injected text stays powerless.
+
+Two more habits follow from the same idea. Numbers live in the data, never in prose: if a brand wants the agent to present at most three products, that number arrives as a field in the evidence, and the instruction only says to respect the field. And the model answers through a strict schema. When we add a capability, it ships switched off, and switched off the prompt is identical to before, byte for byte. Our replayed conversations stay green until someone turns the capability on, on purpose.
+
+## The model judges, inside closed sets
+
+None of this means the model doesn't decide. It decides a lot. Every incoming message goes through a classifier that is itself a language model: is this a sale, a checkout, a question about an order, a request for a person?
+
+What we fix is where uncertainty goes. An unsure classification goes to the seller agent, which can simply ask the customer. Checkout and post-sale, the two paths that commit to something, need confidence above a bar; below it they fall back to the sale, never to a human. The bar is a per-brand setting, not a constant in the code.
+
+Calling a person is a deliberate signal from the model, not a side effect of doubt. And because a missed handoff is the worst failure there, the evaluation measures that signal's recall, so a change that makes the model "braver" shows up before it ships.
+
+The same pattern appears wherever the model judges. Before a checkout link goes out, a judge decides whether the customer is really ready to pay. When it hands the conversation back to the seller, it has to say why, and it picks from a closed list: the customer isn't closing yet, a question is pending, or what they want doesn't match the cart. The reason is recorded with the event, and the seller acts on it. Free judgment, closed vocabulary.
+
+## Autonomy, with the blast radius set by construction
+
+Our agents act on their own in production. That was a deliberate call, and the license for it is not a setting on a dial. It is the construction:
+
+- **The agent never moves money.** Checkout is a link to the store's own payment page. The customer pays there, not in the chat.
+- **Each agent has a fixed set of tools.** A call to a tool outside that set, or to a tool that doesn't exist, is blocked as an anomaly.
+- **The customer's token never enters the model's context.** Authenticated lookups run with credentials the model cannot see, so there is nothing for it to leak.
+- **Repeated actions are harmless.** If the model asks to add the same item twice in one turn, the second call does nothing, and the no-op is logged so we can see it happen.
+
+The question we ask about any action is not "would the model ever do something wrong here?" It will, eventually. The question is "what is the worst it can do?", and the answer has to come from the code.
+
+## Guardrails as a component, policy as data
+
+Guardrails are a component of their own, not sentences scattered through prompts. Each guard returns the same kind of verdict (allow, flag or block) with a typed reason. One inspects incoming text before routing. One checks that every tool call is within the agent's set. One limits the pace per brand. The patterns and limits they apply live in policy data, so tightening a rule is a configuration change, not a deploy.
+
+The channel gets the same treatment. Every WhatsApp message template passes through one validation function, whether an operator typed it, the model drafted it or an external agent proposed it. A second, laxer path would just be a way around the rules.
+
+External agents are where this paid off most visibly. A brand can connect its own AI agent to ours over MCP. That agent gets a grant scoped to one brand and sees only an explicit allowlist of tools. Every call is checked again, runs inside the brand's data scope, returns sanitized results and writes an audit row, whether it was allowed or denied. A denial comes back as a structured error the agent can relay in words.
+
+And there are quotas. Recently, a brand's external agent hit its daily cap a few hours into a perfectly legitimate job: a reconciliation with close to five thousand customer lookups, one by one, every call allowed and audited. The cap did exactly what it was designed to do. The problem was the cap itself: a placeholder number nobody had revisited, compiled into the code, behind a refusal that did not say which limit had been hit or when it would reset. The fix was the theme of this post. The daily cap became data, with a higher default and a per-brand override, and the refusal now names the quota and when it resets.
+
+## When probability fails, determinism holds
+
+Models fail. Providers time out, a turn runs long, an answer doesn't parse. The design question is what the customer sees when that happens.
+
+The answer used to be another model call, to compose an honest apology. That works until the thing that failed is the model. Now, when the composer itself fails, the system falls back to a message the brand wrote in advance, in its own voice. The core never invents that text: if a brand hasn't written one, the system stays quiet rather than improvise, and the brand's team can take over from its console. On the post-sale path, an architecture test makes sure the failure net is armed before the agent runs.
+
+Evaluation is how we keep the probabilistic part honest. We keep hundreds of golden replays: poisoned conversations, handoffs that must happen, facts that must come from tools. They don't make the model deterministic. They tell us, before a customer does, when its behavior moved.
+
+## The line moves on evidence
+
+None of these lines is permanent. Every time we move one (more autonomy here, a new guard there), it is because production or evaluation showed us it was time, and the move becomes a recorded decision and a test.
+
+If I had to compress the whole approach: let the model do what only a model can do, which is understand people and talk to them. Everything with consequences belongs to code that can be read, tested and audited. The magic is real. It just isn't where you keep the money.

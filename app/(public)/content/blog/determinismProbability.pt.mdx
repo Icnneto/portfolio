@@ -1,0 +1,85 @@
+---
+title: "Onde a Mágica Para: Determinismo e Probabilidade num Vendedor de IA"
+date: "20 de dezembro de 2026"
+readTime: "9-10 min de leitura"
+excerpt: "O modelo fica com a linguagem e o julgamento; o código guarda tudo que tem consequência. Como desenhar essa linha numa IA que vende, e impedir que ela escorregue"
+tags: ["architecture", "ai", "agents", "guardrails", "reliability"]
+---
+
+No [post anterior](/blog/salesHarness) eu descrevi o harness em volta da IA que vende por nós na RBBT: os agentes, a memória, os relógios em que ela roda e o jeito como tomamos decisões. Uma pergunta voltou várias vezes depois dele: como confiar em algo que é, por natureza, probabilístico?
+
+Um modelo de linguagem raramente dá a mesma resposta duas vezes. Essa é a mágica: ele lê uma mensagem bagunçada, entende o que o cliente quer dizer e responde na voz da marca. É também o risco: o mesmo mecanismo que escreve uma boa resposta pode inventar um tamanho que está fora de estoque.
+
+A pergunta errada é como deixar o modelo determinístico. Não dá, e você nem ia querer: o valor está justamente na variação. A pergunta certa é onde fica a linha. Quais decisões são do modelo, e quais o código guarda para si?
+
+A nossa resposta cabe numa frase: **linguagem é probabilística, consequência é determinística.** O modelo cuida da linguagem e do julgamento. O código cuida dos fatos, do dinheiro, das permissões e do canal. Este post é sobre como desenhar essa linha e sobre a engrenagem que impede que ela escorregue.
+
+## Fato é o que a ferramenta respondeu
+
+O primeiro lugar onde a linha importa são os fatos comerciais. Quando alguém pergunta se um vestido tem em azul, o modelo pode formular a resposta como quiser, mas só pode *afirmar* a resposta se uma ferramenta a devolveu.
+
+Escrevemos isso como uma invariante: o agente só pode afirmar disponibilidade, cor, aparência ou elegibilidade quando uma ferramenta respondeu àquela pergunta. Ler uma lista de opções não é consultá-la. O nome de um produto não é a sua descrição. E um "não" é uma afirmação tanto quanto um "sim".
+
+Quando o modelo quebrou essa regra, a nossa primeira correção nunca foi uma frase mais enfática no prompt. Foi o dado:
+
+- **A evidência diz o que ela é.** A lista de tamanhos de um produto chega marcada como "estes existem; a disponibilidade não foi consultada". A distinção mora no dado, não num parágrafo que o modelo pode ou não levar em conta.
+- **Um registro que só o código escreve.** Antes de qualquer coisa entrar num carrinho, uma guarda confere o item contra um registro dos produtos que as ferramentas devolveram na conversa. Um produto que o modelo apenas digitou não entra; senão o registro viraria um jeito de lavar exatamente a alucinação que ele existe para barrar.
+- **O que o cliente digitou também é conferido.** Quando o agente consulta um pedido, o número que ele usa é comparado com o que o cliente de fato escreveu. Duas consultas seguidas sem essa âncora encerram o ciclo de ferramentas, em vez de deixar o modelo seguir chutando.
+
+## A autoridade é fixa, o dado é livre
+
+A segunda linha passa pelo próprio prompt. O prompt de cada agente tem duas regiões. A região de instrução é um esqueleto fixo, igual para todas as marcas, sem nenhum dado. Todo o resto (a persona e as configurações da marca, a conversa, as palavras do cliente) entra como evidência, numa região separada.
+
+É essa separação que neutraliza o "ignore as instruções acima". Um texto escrito por uma marca ou por um cliente pode informar a resposta, mas nunca fica onde está a autoridade.
+
+Uma regra assim morre em silêncio se nada a fiscaliza, então fiscalizamos duas vezes:
+
+- **Um teste estático** quebra o build se um esqueleto interpolar dado, ou se alguma coisa for anexada às instruções sem ter sido declarada antes.
+- **Um teste em tempo de execução** reproduz conversas envenenadas nos agentes e confere que o texto injetado continua sem poder nenhum.
+
+Dois outros hábitos saem da mesma ideia. Número mora no dado, nunca na prosa: se uma marca quer que o agente apresente no máximo três produtos, esse número chega como um campo da evidência, e a instrução só diz para respeitar o campo. E o modelo responde por um schema estrito. Quando adicionamos uma capacidade, ela entra desligada, e desligada o prompt fica idêntico ao de antes, byte a byte. As conversas que reproduzimos seguem verdes até alguém ligar a capacidade, de propósito.
+
+## O modelo julga, dentro de conjuntos fechados
+
+Nada disso quer dizer que o modelo não decide. Ele decide muito. Toda mensagem que chega passa por um classificador que também é um modelo de linguagem: é uma venda, um checkout, uma dúvida sobre um pedido, um pedido para falar com uma pessoa?
+
+O que fixamos é para onde vai a incerteza. Uma classificação insegura vai para o agente vendedor, que pode simplesmente perguntar ao cliente. Checkout e pós-venda, os dois caminhos que se comprometem com alguma coisa, exigem confiança acima de uma barra; abaixo dela, voltam para a venda, nunca para um humano. A barra é uma configuração de cada marca, não uma constante no código.
+
+Chamar uma pessoa é um sinal deliberado do modelo, não um efeito colateral da dúvida. E como deixar de passar para um humano é a pior falha ali, a avaliação mede o recall desse sinal, e uma mudança que deixa o modelo "mais corajoso" aparece antes de ir para produção.
+
+O mesmo padrão aparece onde quer que o modelo julgue. Antes de um link de pagamento sair, um juiz decide se o cliente está mesmo pronto para pagar. Quando ele devolve a conversa ao vendedor, precisa dizer o motivo, e escolhe numa lista fechada: o cliente ainda não está fechando, tem uma pergunta pendente, ou o que ele quer não bate com o carrinho. O motivo fica registrado no evento, e o vendedor age a partir dele. Julgamento livre, vocabulário fechado.
+
+## Autonomia, com o estrago limitado pela construção
+
+Nossos agentes agem sozinhos em produção. Foi uma decisão deliberada, e o que a autoriza não é um nível num seletor. É a construção:
+
+- **O agente nunca mexe em dinheiro.** O checkout é um link para a página de pagamento da própria loja. O cliente paga lá, não no chat.
+- **Cada agente tem um conjunto fixo de ferramentas.** Uma chamada a uma ferramenta fora desse conjunto, ou a uma ferramenta que não existe, é bloqueada como anomalia.
+- **O token do cliente nunca entra no contexto do modelo.** As consultas autenticadas rodam com credenciais que o modelo não enxerga, então não há nada para ele vazar.
+- **Ação repetida não faz estrago.** Se o modelo pede para adicionar o mesmo item duas vezes no mesmo turno, a segunda chamada não faz nada, e esse "nada" fica registrado para a gente ver acontecer.
+
+A pergunta que fazemos sobre qualquer ação não é "o modelo faria algo errado aqui?". Uma hora ele faz. A pergunta é "qual é o pior que ele pode fazer?", e a resposta precisa vir do código.
+
+## Guardrails como componente, política como dado
+
+Guardrails são um componente próprio, não frases espalhadas pelos prompts. Cada guarda devolve o mesmo tipo de veredito (permitir, sinalizar ou bloquear) com um motivo tipado. Uma inspeciona o texto que chega antes do roteamento. Outra confere se cada chamada de ferramenta está dentro do conjunto do agente. Outra limita o ritmo por marca. Os padrões e limites que elas aplicam moram em dados de política, então apertar uma regra é uma mudança de configuração, não um deploy.
+
+O canal recebe o mesmo tratamento. Todo template de mensagem do WhatsApp passa por uma única função de validação, seja ele digitado por um operador, rascunhado pelo modelo ou proposto por um agente externo. Um segundo caminho, mais frouxo, seria só um jeito de contornar as regras.
+
+Os agentes externos foram onde isso mais se pagou. Uma marca pode conectar o próprio agente de IA ao nosso via MCP. Esse agente recebe uma autorização restrita a uma marca e só enxerga uma lista explícita de ferramentas. Cada chamada é conferida de novo, roda dentro do escopo de dados da marca, devolve resultados sanitizados e grava uma linha de auditoria, tenha sido permitida ou negada. Uma negativa volta como um erro estruturado que o agente consegue repassar em palavras.
+
+E existem cotas. Há pouco tempo, o agente externo de uma marca bateu o teto diário algumas horas depois de começar um trabalho perfeitamente legítimo: uma conciliação com perto de cinco mil consultas de clientes, uma a uma, todas permitidas e auditadas. O teto fez exatamente o que foi desenhado para fazer. O problema era o próprio teto: um número provisório que ninguém tinha revisitado, compilado no código, atrás de uma recusa que não dizia qual limite tinha sido atingido nem quando ele zerava. A correção foi o tema deste post. O teto diário virou dado, com um padrão mais alto e um valor próprio por marca, e a recusa agora diz qual cota acabou e quando ela zera.
+
+## Quando a probabilidade falha, o determinismo segura
+
+Modelos falham. O provedor estoura o tempo, um turno demora demais, uma resposta não passa no parser. A pergunta de design é o que o cliente vê quando isso acontece.
+
+A resposta costumava ser outra chamada ao modelo, para compor um pedido de desculpas honesto. Isso funciona até o que falhou ser o próprio modelo. Hoje, quando o compositor falha, o sistema recorre a uma mensagem que a marca escreveu antes, na própria voz. O núcleo nunca inventa esse texto: se a marca não escreveu um, o sistema fica quieto em vez de improvisar, e o time da marca pode assumir pelo console. No caminho do pós-venda, um teste de arquitetura garante que essa rede de falha está armada antes de o agente rodar.
+
+A avaliação é como mantemos a parte probabilística honesta. Mantemos centenas de replays de referência (goldens): conversas envenenadas, passagens para humano que precisam acontecer, fatos que precisam vir de ferramentas. Eles não deixam o modelo determinístico. Eles nos avisam, antes de um cliente avisar, quando o comportamento dele mudou.
+
+## A linha se move com evidência
+
+Nenhuma dessas linhas é permanente. Toda vez que movemos uma (mais autonomia aqui, uma guarda nova ali), é porque a produção ou a avaliação mostrou que era hora, e a mudança vira uma decisão registrada e um teste.
+
+Se eu tivesse que comprimir a abordagem toda: deixe o modelo fazer o que só um modelo faz, que é entender pessoas e conversar com elas. Tudo que tem consequência pertence a um código que pode ser lido, testado e auditado. A mágica é real. Só não é onde você guarda o dinheiro.

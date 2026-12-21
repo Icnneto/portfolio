@@ -7,6 +7,8 @@ export interface BlogPostMeta {
   date: string;
   readTime: string;
   excerpt: string;
+  /** The post's copy on Substack; empty when there is none. */
+  substack: string;
 }
 
 export interface BlogPost extends BlogPostMeta {
@@ -21,12 +23,18 @@ export const BLOG_DIR = path.join(process.cwd(), 'app', '(public)', 'content', '
 /** A post's Portuguese edition lives next to it as `<id>.pt.mdx`; it is never a post of its own. */
 export const isTranslation = (filename: string) => filename.endsWith('.pt.mdx');
 
+/** `substack` in the front matter is the post's copy on Substack; anything but an https URL is ignored. */
+export function substackUrl(value: unknown): string {
+  return typeof value === 'string' && value.startsWith('https://') ? value : '';
+}
+
 function metaOf(data: Record<string, unknown>): BlogPostMeta {
   return {
     title: (data.title as string) || 'Untitled',
     date: (data.date as string) || '',
     readTime: (data.readTime as string) || '',
     excerpt: (data.excerpt as string) || '',
+    substack: substackUrl(data.substack),
   };
 }
 

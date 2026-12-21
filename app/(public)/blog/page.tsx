@@ -12,6 +12,7 @@
  * readTime: "X min read"
  * excerpt: "A brief summary that appears in the blog list view"
  * tags: ["tag1", "tag2"]
+ * substack: "https://<you>.substack.com/p/<slug>"   (optional: the post's copy on Substack, linked from the post and the list)
  * ---
  *
  * # Your content here

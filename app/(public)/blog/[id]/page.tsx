@@ -6,15 +6,10 @@ import { MDXRemote } from 'next-mdx-remote/rsc';
 import BackButton from './BackButton';
 import { T, TBlock } from '../../../components/Localized';
 import SubstackLink from '../../../components/SubstackLink';
-import { isTranslation } from '../../../utils/loadBlogPosts';
+import { isTranslation, substackUrl } from '../../../utils/loadBlogPosts';
 
 interface BlogPostPageProps {
   params: Promise<{ id: string }>;
-}
-
-// `substack` in the front matter is the post's copy on Substack; anything but an https URL is ignored.
-function substackUrl(value: unknown): string {
-  return typeof value === 'string' && value.startsWith('https://') ? value : '';
 }
 
 async function getBlogPost(id: string) {

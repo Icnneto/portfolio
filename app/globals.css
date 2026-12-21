@@ -249,7 +249,7 @@ h6 {
   color: #ff6719;
 }
 
-/* At the end of a post's date line; on a narrow screen it takes a line of its own. */
+/* At the end of a post's date line, on the post and in the list; on a narrow screen it takes a line of its own. */
 .post-substack {
   display: flex;
   margin-left: auto;
@@ -386,6 +386,10 @@ h6 {
   font-size: 0.9rem;
   color: var(--text-muted);
   font-weight: 400;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem;
 }
 
 @media (max-width: 768px) {

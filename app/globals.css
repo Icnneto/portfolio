@@ -232,6 +232,36 @@ h6 {
   color: var(--link-separator);
 }
 
+.substack-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--text-muted);
+  text-decoration: none;
+  transition: color 0.2s ease;
+}
+
+.substack-link:hover {
+  color: var(--text-primary);
+}
+
+.substack-link .substack-mark {
+  color: #ff6719;
+}
+
+/* At the end of a post's date line; on a narrow screen it takes a line of its own. */
+.post-substack {
+  display: flex;
+  margin-left: auto;
+}
+
+@media (max-width: 768px) {
+  .post-substack {
+    flex-basis: 100%;
+    margin-left: 0;
+  }
+}
+
 .projects-list {
   display: flex;
   flex-direction: column;

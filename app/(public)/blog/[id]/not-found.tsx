@@ -18,14 +18,14 @@ export default function NotFound() {
       <Link
         href="/blog"
         style={{
-          color: 'rgba(255, 255, 255, 0.8)',
+          color: 'var(--text-secondary)',
           textDecoration: 'none',
-          borderBottom: '1px solid rgba(255, 255, 255, 0.8)',
+          borderBottom: '1px solid var(--text-secondary)',
           paddingBottom: '2px',
           transition: 'border-color 0.2s'
         }}
-        onMouseEnter={(e) => (e.currentTarget as HTMLElement).style.borderColor = 'rgba(255, 255, 255, 1)'}
-        onMouseLeave={(e) => (e.currentTarget as HTMLElement).style.borderColor = 'rgba(255, 255, 255, 0.8)'}
+        onMouseEnter={(e) => (e.currentTarget as HTMLElement).style.borderColor = 'var(--text-primary)'}
+        onMouseLeave={(e) => (e.currentTarget as HTMLElement).style.borderColor = 'var(--text-secondary)'}
       >
         <T en="← Back to blog" pt="← Voltar para o blog" />
       </Link>
